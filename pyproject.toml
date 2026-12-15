@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "envdoctor"
+version = "0.1.0"
+description = "Check dotenv files against a template without printing values"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["python-dotenv>=1.0,<2"]
+
+[project.scripts]
+envdoctor = "envdoctor:main"
+
+[tool.hatch.build.targets.wheel]
+include = ["envdoctor.py"]
+
+[tool.hatch.build.targets.sdist]
+include = ["envdoctor.py", "tests", "examples", "CONTRIBUTING.md"]
+
+[project.urls]
+Repository = "https://github.com/Wareeday/envdoctor"
+Issues = "https://github.com/Wareeday/envdoctor/issues"
