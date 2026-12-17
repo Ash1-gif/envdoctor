@@ -36,6 +36,11 @@ class CheckTests(unittest.TestCase):
     def test_duplicate(self):
         self.check("TOKEN=private123\nTOKEN=x", 2, "Duplicate")
 
+    def test_duplicate_names_the_key_and_file(self):
+        # The key is useful; the file path locates the row. Values never show.
+        self.check("PORT=80\nTOKEN=private123\nTOKEN=x", 2, "Duplicate key TOKEN in")
+        self.check("PORT=80\nTOKEN=private123\nTOKEN=x", 2, ".env")
+
     def test_invalid_file(self):
         self.check("TOKEN='private123", 2, "Invalid entry")
 
