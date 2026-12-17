@@ -41,3 +41,13 @@ class CheckTests(unittest.TestCase):
 
     def test_invalid_config(self):
         self.check("", 2, "Invalid TOML", "private123=")
+
+    def test_empty_config_keeps_required_key_checks(self):
+        for config in ("", "# no rules yet\n"):
+            with self.subTest(config=config):
+                self.check("PORT=text\nTOKEN=private123", 0, "OK", config)
+                self.check("PORT=text", 1, "missing", config)
+                self.check("PORT=text\nTOKEN=", 1, "empty", config)
+
+    def test_wrong_config_table(self):
+        self.check("PORT=80\nTOKEN=private123", 2, "Expected a [types] table", "[typos]")
