@@ -19,8 +19,9 @@ def read_env(path):
             if item.error or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key or ""):
                 raise ValueError(f"Invalid entry on line {item.original.line}")
             if key in values:
+                # The key name is safe to show; values never are.
                 raise ValueError(
-                    f"Duplicate key {key!r} in {path.name!r} on line {item.original.line}"
+                    f"Duplicate key {key} in {path} on line {item.original.line}"
                 )
             values[key] = (item.value or "").strip()
     return values
