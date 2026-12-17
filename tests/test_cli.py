@@ -50,8 +50,24 @@ class CheckTests(unittest.TestCase):
     def test_boolean(self):
         self.check("TOKEN=private123", 1, "expected a boolean", '[types]\nTOKEN="boolean"')
 
-    def test_duplicate(self):
-        self.check("TOKEN=private123\nTOKEN=x", 2, "Duplicate")
+    def test_duplicate_identifies_key_and_file_without_values(self):
+        for flag, name in [("--example", "sample config"), ("--env", "local config")]:
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / ".env.example").write_text("REGION=\n")
+                (root / name).write_text("REGION=first_value\nPORT=80\nREGION=second_value\n")
+                result = subprocess.run(
+                    ["envdoctor", "check", flag, name], cwd=root,
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Duplicate key", result.stderr)
+                self.assertIn("REGION", result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertIn("line 3", result.stderr)
+                self.assertNotIn("first_value", result.stderr)
+                self.assertNotIn("second_value", result.stderr)
 
     def test_duplicate_names_the_key_and_file(self):
         # The key is useful; the file path locates the row. Values never show.
