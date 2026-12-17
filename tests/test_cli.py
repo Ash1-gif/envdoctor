@@ -89,3 +89,42 @@ class CheckTests(unittest.TestCase):
 
     def test_wrong_config_table(self):
         self.check("PORT=80\nTOKEN=private123", 2, "Expected a [types] table", "[typos]")
+
+    def test_main_exit_codes_0_1_and_2_never_print_values(self):
+        secret = "TOP_SECRET_VALUE_DO_NOT_PRINT"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".env.example").write_text("PORT=\nSECRET=\n")
+            (root / "envdoctor.toml").write_text('[types]\nPORT="integer"\n')
+
+            # Exit 0: every key valid
+            (root / ".env").write_text(f"PORT=8080\nSECRET={secret}\n")
+            res = subprocess.run(["envdoctor", "check"], cwd=root, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0)
+            self.assertNotIn(secret, res.stdout + res.stderr)
+            self.assertNotIn("8080", res.stdout + res.stderr)
+
+            # Exit 1: missing, blank, wrong type
+            for bad_env in (
+                f"PORT=8080\n",
+                f"PORT=8080\nSECRET=\n",
+                f"PORT={secret}\nSECRET=ok\n",
+            ):
+                (root / ".env").write_text(bad_env)
+                res = subprocess.run(["envdoctor", "check"], cwd=root, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 1)
+                self.assertNotIn(secret, res.stdout + res.stderr)
+
+            # Exit 2: unreadable / missing file or invalid config
+            (root / ".env").write_text(f"PORT=8080\nSECRET={secret}\n")
+            (root / "envdoctor.toml").write_text("bad = [")
+            res = subprocess.run(["envdoctor", "check"], cwd=root, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 2)
+            self.assertEqual(res.stdout, "")
+            self.assertNotIn(secret, res.stderr)
+
+            (root / ".env").unlink()
+            (root / "envdoctor.toml").unlink()
+            res = subprocess.run(["envdoctor", "check"], cwd=root, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 2)
+            self.assertEqual(res.stdout, "")
