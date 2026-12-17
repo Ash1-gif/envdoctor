@@ -5,10 +5,11 @@ from pathlib import Path
 
 
 class CheckTests(unittest.TestCase):
-    def check(self, data, code, message, config='[types]\nPORT="integer"'):
+    def check(self, data, code, message, config='[types]\nPORT="integer"',
+              template="PORT=\nTOKEN=\n"):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / ".env.example").write_text("PORT=\nTOKEN=\n")
+            (root / ".env.example").write_text(template)
             (root / ".env").write_text(data)
             (root / "envdoctor.toml").write_text(config)
             result = subprocess.run(["envdoctor", "check"], cwd=root,
@@ -17,9 +18,25 @@ class CheckTests(unittest.TestCase):
             self.assertNotIn("private123", output)
             self.assertEqual(result.returncode, code, output)
             self.assertIn(message, output)
+            return result.stdout
 
     def test_valid(self):
         self.check("export PORT=80\nTOKEN='private123 # ok'", 0, "OK")
+
+    def test_aligns_result_column_with_a_long_template_key(self):
+        long_key = "EXAMPLE_SERVICE_ACCESS_MODE"
+        output = self.check("PORT=80\nTOKEN=ok\n", 1, "missing",
+                            template=f"PORT=\n{long_key}=\nTOKEN=\n")
+        self.assertEqual(output.splitlines(), [
+            f"{'PORT':<{len(long_key)}} OK",
+            f"{long_key} missing",
+            f"{'TOKEN':<{len(long_key)}} OK",
+        ])
+
+    def test_keeps_minimum_width_for_short_template_keys(self):
+        output = self.check("PORT=80\nTOKEN=ok\nEXTRA_LONG_UNREQUIRED_SETTING=ok\n",
+                            0, "OK")
+        self.assertEqual(output.splitlines(), [f"{key:<20} OK" for key in ("PORT", "TOKEN")])
 
     def test_missing(self):
         self.check("PORT=80", 1, "missing")

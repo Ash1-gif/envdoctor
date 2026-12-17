@@ -83,10 +83,11 @@ def main():
         print(f"{source}: {error}", file=sys.stderr)
         return 2
 
+    key_width = max(20, max(map(len, template)))
     failed = False
     for key in template:
         result = status(values.get(key), rules.get(key))
-        print(f"{key:<20} {result}")
+        print(f"{key:<{key_width}} {result}")
         if result != "OK":
             failed = True
     return int(failed)
