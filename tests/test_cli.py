@@ -77,6 +77,21 @@ class CheckTests(unittest.TestCase):
     def test_invalid_file(self):
         self.check("TOKEN='private123", 2, "Invalid entry")
 
+    def test_invalid_entry_names_selected_file_and_line(self):
+        for flag, source in [("--env", "environment file"), ("--example", "template")]:
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / ".env.example").write_text("PORT=\n")
+                name = "local config"
+                (root / name).write_text("PORT=80\nbad entry = sample_value\n")
+                result = subprocess.run(
+                    ["envdoctor", "check", flag, name], cwd=root,
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr, f"{source}: Invalid entry in {name} on line 2\n")
+
     def test_invalid_config(self):
         self.check("", 2, "Invalid TOML", "private123=")
 
