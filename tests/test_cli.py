@@ -143,3 +143,9 @@ class CheckTests(unittest.TestCase):
             res = subprocess.run(["envdoctor", "check"], cwd=root, capture_output=True, text=True)
             self.assertEqual(res.returncode, 2)
             self.assertEqual(res.stdout, "")
+
+    def test_duplicate_extra_key_ignored(self):
+        self.check("PORT=80\nTOKEN=secret\nEXTRA=1\nEXTRA=2", 0, "PORT")
+
+    def test_duplicate_required_key_fails(self):
+        self.check("PORT=80\nPORT=90\nTOKEN=secret", 2, "Duplicate key PORT")
