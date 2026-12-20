@@ -9,7 +9,7 @@ from pathlib import Path
 from dotenv.parser import parse_stream
 
 
-def read_env(path):
+def read_env(path, required_keys=None):
     values = {}
     with path.open(encoding="utf-8-sig") as stream:
         for item in parse_stream(stream):
@@ -18,7 +18,7 @@ def read_env(path):
                 continue
             if item.error or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key or ""):
                 raise ValueError(f"Invalid entry in {path} on line {item.original.line}")
-            if key in values:
+            if key in values and (required_keys is None or key in required_keys):
                 # The key name is safe to show; values never are.
                 raise ValueError(
                     f"Duplicate key {key} in {path} on line {item.original.line}"
@@ -77,7 +77,7 @@ def main():
         source = "configuration"
         rules = read_types(args.config, template)
         source = "environment file"
-        values = read_env(args.env)
+        values = read_env(args.env, required_keys=template)
     except OSError as error:
         print(f"{source}: {error.strerror}", file=sys.stderr)
         return 2
