@@ -21,18 +21,21 @@ to abc in .env and run the check again.
 
 ## Use in your project
 
+Run `envdoctor --version` to see the installed version when reporting a bug.
+
 Commit a .env.example with one entry such as PORT=8000 per required key.
 Keep .env private. Optionally add envdoctor.toml in the working directory.
 
 ```toml
 [types]
-PORT = "integer"
+PORT = "port"
 DEBUG = "boolean"
 ```
 
 Every rule must reference a template key. Strings are the default.
 Integers allow a sign and decimal digits. Booleans accept true, false,
-1 and 0 regardless of case. Surrounding whitespace is trimmed.
+1 and 0 regardless of case. Ports (`PORT = "port"`) are plain digits from 1 to
+65535. Unquoted surrounding whitespace is trimmed; spaces inside quotes are kept.
 Extra keys are ignored during comparison. Both files must have unique
 ASCII identifiers (letters, digits and underscores, with no leading digit).
 Quotes, comments and export follow python-dotenv syntax. Values are literal,
@@ -42,3 +45,33 @@ with no variable expansion or fallback to the process environment.
 
 Exit codes for CI are 0 for success, 1 for failed checks and 2 for input
 or configuration errors. Run the command before starting your app.
+
+## Use in CI
+
+Run the check before deploy so a missing key fails the build. CI never needs
+real secrets: write dummy values for the keys in .env.example, then check.
+
+```yaml
+name: envdoctor
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - run: printf 'PORT=8000\nDEBUG=false\n' > .env
+      - run: envdoctor check
+```
+
+Use one dummy line per key in your own .env.example. The last step passes or
+fails from the exit code of `envdoctor check`:
+
+| Exit code | Meaning                                       | CI step |
+|-----------|-----------------------------------------------|---------|
+| 0         | Every required key is set and valid           | passes  |
+| 1         | A key is missing, empty or has the wrong type | fails   |
+| 2         | An input or config file is unreadable or invalid | fails |

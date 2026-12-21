@@ -12,7 +12,7 @@ from dotenv.parser import parse_stream
 DEFAULT_CONFIG = Path("envdoctor.toml")
 
 
-def read_env(path):
+def read_env(path, required_keys=None):
     values = {}
     with path.open(encoding="utf-8-sig") as stream:
         for item in parse_stream(stream):
@@ -21,12 +21,12 @@ def read_env(path):
                 continue
             if item.error or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key or ""):
                 raise ValueError(f"Invalid entry in {path} on line {item.original.line}")
-            if key in values:
+            if key in values and (required_keys is None or key in required_keys):
                 # The key name is safe to show; values never are.
                 raise ValueError(
                     f"Duplicate key {key} in {path} on line {item.original.line}"
                 )
-            values[key] = (item.value or "").strip()
+            values[key] = item.value or ""
     return values
 
 
@@ -37,8 +37,8 @@ def read_types(path, template):
             return {}
     try:
         config = tomllib.loads(path.read_text(encoding="utf-8"))
-    except tomllib.TOMLDecodeError:
-        raise ValueError("Invalid TOML") from None
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"Invalid TOML in {path}: {error}") from None
     if not config:
         return {}
     rules = config.get("types")
@@ -47,8 +47,8 @@ def read_types(path, template):
     for key, kind in rules.items():
         if key not in template:
             raise ValueError("A type rule references a key absent from the template")
-        if kind not in ("integer", "boolean", "string"):
-            raise ValueError(f"{key} requires integer, boolean or string as its type")
+        if kind not in ("integer", "boolean", "string", "port"):
+            raise ValueError(f"{key} requires integer, boolean, port or string as its type")
     return rules
 
 
@@ -59,13 +59,37 @@ def status(value, kind):
         return "empty"
     if kind == "integer" and not re.fullmatch(r"[+-]?[0-9]+", value):
         return "expected an integer"
+    if kind == "port" and not (re.fullmatch(r"[0-9]+", value) and 1 <= int(value) <= 65535):
+        return "expected a port from 1 to 65535"
     if kind == "boolean" and value.lower() not in ("true", "false", "1", "0"):
         return "expected a boolean"
     return "OK"
 
 
+class _ShowVersion(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        from importlib import metadata
+
+        try:
+            release = metadata.version("getenvdoctor")
+        except metadata.PackageNotFoundError:
+            # Running directly from a source checkout without an installation.
+            try:
+                with Path(__file__).with_name("pyproject.toml").open("rb") as stream:
+                    project = tomllib.load(stream)["project"]
+                release = project["version"] if project["name"] == "getenvdoctor" else None
+            except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
+                release = None
+            if not isinstance(release, str) or not release:
+                parser.error("version unavailable without package metadata")
+        print(f"envdoctor {release}")
+        parser.exit()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action=_ShowVersion, nargs=0,
+                        help="show the EnvDoctor version and exit")
     commands = parser.add_subparsers(required=True)
     check = commands.add_parser("check", help="validate required keys and types")
     check.add_argument("--example", type=Path, default=Path(".env.example"))
@@ -83,9 +107,12 @@ def main():
         rules = read_types(args.config, template)
         source = "environment file"
         source_path = args.env
-        values = read_env(args.env)
+        values = read_env(args.env, required_keys=template)
     except OSError as error:
-        print(f"{source}: {error.strerror}", file=sys.stderr)
+        detail = error.strerror
+        if error.filename is not None:
+            detail = f"{detail}: {error.filename}"
+        print(f"{source}: {detail}", file=sys.stderr)
         return 2
     except UnicodeError:
         print(f"{source}: expected UTF-8 in {source_path}", file=sys.stderr)

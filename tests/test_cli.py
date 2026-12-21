@@ -1,7 +1,18 @@
 import subprocess
 import tempfile
 import unittest
+from importlib.metadata import version
 from pathlib import Path
+
+
+class VersionTests(unittest.TestCase):
+    def test_version_without_project_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(["envdoctor", "--version"], cwd=folder,
+                                    capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"envdoctor {version('getenvdoctor')}\n")
+        self.assertEqual(result.stderr, "")
 
 
 class CheckTests(unittest.TestCase):
@@ -38,6 +49,11 @@ class CheckTests(unittest.TestCase):
                             0, "OK")
         self.assertEqual(output.splitlines(), [f"{key:<20} OK" for key in ("PORT", "TOKEN")])
 
+    def test_quoted_spaces_are_kept_but_unquoted_ones_are_trimmed(self):
+        self.check('PORT=  80  \nTOKEN="   "', 0, "OK", '[types]\nPORT="integer"')
+        self.check('PORT=80\nTOKEN="  hi  "', 0, "OK")
+        self.check('PORT=80\nTOKEN=   ', 1, "empty")
+
     def test_missing(self):
         self.check("PORT=80", 1, "missing")
 
@@ -46,6 +62,17 @@ class CheckTests(unittest.TestCase):
 
     def test_integer(self):
         self.check("PORT=private123", 1, "expected an integer")
+
+    def test_port_accepts_1_to_65535(self):
+        for port in ("1", "8080", "65535", " 80 "):
+            with self.subTest(port=port):
+                self.check(f"PORT={port}\nTOKEN=x", 0, "OK", '[types]\nPORT="port"')
+
+    def test_port_rejects_values_outside_1_to_65535(self):
+        for port in ("-5", "0", "65536", "99999", "http", "80.5", "+80"):
+            with self.subTest(port=port):
+                self.check(f"PORT={port}\nTOKEN=x", 1, "expected a port from 1 to 65535",
+                           '[types]\nPORT="port"')
 
     def test_boolean(self):
         self.check("TOKEN=private123", 1, "expected a boolean", '[types]\nTOKEN="boolean"')
@@ -117,12 +144,52 @@ class CheckTests(unittest.TestCase):
     def test_invalid_config(self):
         self.check("", 2, "Invalid TOML", "private123=")
 
+    def test_invalid_config_names_path_and_line_without_values(self):
+        secret = "SUPER_SECRET_VALUE_999"
+        for flag, name in [(None, "envdoctor.toml"), ("--config", "custom types.toml")]:
+            with self.subTest(flag=flag), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / ".env.example").write_text("PORT=\n")
+                (root / ".env").write_text("PORT=80\n")
+                (root / name).write_text(
+                    f'[types]\nPORT="integer"\nBAD="{secret}" trailing\n'
+                )
+                cmd = ["envdoctor", "check"]
+                if flag:
+                    cmd.extend([flag, name])
+                result = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Invalid TOML", result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertIn("line 3", result.stderr)
+                self.assertNotIn(secret, result.stderr)
+
     def test_empty_config_keeps_required_key_checks(self):
         for config in ("", "# no rules yet\n"):
             with self.subTest(config=config):
                 self.check("PORT=text\nTOKEN=private123", 0, "OK", config)
                 self.check("PORT=text", 1, "missing", config)
                 self.check("PORT=text\nTOKEN=", 1, "empty", config)
+
+    def test_unreadable_file_names_the_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".env.example").write_text("PORT=\n")
+            (root / ".env").write_text("PORT=80\n")
+            cases = [
+                (["--example", "nope-example.env"], "template", "nope-example.env"),
+                (["--config", "nope.toml"], "configuration", "nope.toml"),
+                (["--env", "nope.env"], "environment file", "nope.env"),
+            ]
+            for args, source, name in cases:
+                with self.subTest(args=args):
+                    result = subprocess.run(["envdoctor", "check", *args], cwd=root,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertTrue(result.stderr.startswith(f"{source}: "), result.stderr)
+                    self.assertIn(name, result.stderr)
 
     def test_wrong_config_table(self):
         self.check("PORT=80\nTOKEN=private123", 2, "Expected a [types] table", "[typos]")
@@ -165,3 +232,9 @@ class CheckTests(unittest.TestCase):
             res = subprocess.run(["envdoctor", "check"], cwd=root, capture_output=True, text=True)
             self.assertEqual(res.returncode, 2)
             self.assertEqual(res.stdout, "")
+
+    def test_duplicate_extra_key_ignored(self):
+        self.check("PORT=80\nTOKEN=secret\nEXTRA=1\nEXTRA=2", 0, "PORT")
+
+    def test_duplicate_required_key_fails(self):
+        self.check("PORT=80\nPORT=90\nTOKEN=secret", 2, "Duplicate key PORT")
